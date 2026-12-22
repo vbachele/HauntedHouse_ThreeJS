@@ -47,10 +47,15 @@ export default class World
 		this.lightningStrike.on('strike', () => this.crow.startle());
 	}
 
-	/** Browsers only allow audio after a user gesture, so sounds stay muted until the first click or key press. */
+	/** Browsers only allow audio after a user gesture: shows a hint until the audio actually runs. */
 	unlockAudioOnFirstInteraction()
 	{
-		const resumeAudio = () => THREE.AudioContext.getContext().resume();
+		const audioContext = THREE.AudioContext.getContext();
+		const soundHint = document.querySelector('.soundHint');
+		const showHintWhileSuspended = () => soundHint.classList.toggle('visible', audioContext.state !== 'running');
+		showHintWhileSuspended();
+		audioContext.addEventListener('statechange', showHintWhileSuspended);
+		const resumeAudio = () => audioContext.resume();
 		window.addEventListener('pointerdown', resumeAudio, { once: true });
 		window.addEventListener('keydown', resumeAudio, { once: true });
 	}
