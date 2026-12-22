@@ -3,67 +3,51 @@ export default [
 	{
 		name: 'grassAmbientOcclusionTexture',
 		type: 'texture',
-		path: '/textures/grass/ambientOcclusion.jpg',
+		path: '/textures/grass/ambientOcclusion.webp',
 	},
 	{
 		name: 'grassColorTexture',
 		type: 'texture',
-		path: '/textures/grass/color.jpg',
+		path: '/textures/grass/color.webp',
 	},
 	{
 		name: 'grassNormalTexture',
 		type: 'texture',
-		path:'/textures/grass/normal.jpg',
-	},
-	{
-		name: 'grassRoughnessTexture',
-		type: 'texture',
-		path: '/textures/grass/roughness.jpg',
+		path:'/textures/grass/normal.webp',
 	},
 	//GRAVEYYARD
 	{
 		name: "graveyardAmbientOcclusionTexture",
 		type: "texture",
-		path: "/textures/graveyard/ambientOcclusion.jpg",
+		path: "/textures/graveyard/ambientOcclusion.webp",
 	},
 	{
 		name: "graveyardColorTexture",
 		type: "texture",
-		path: "/textures/graveyard/color.jpg",
+		path: "/textures/graveyard/color.webp",
 	},
 	{
 		name: "graveyardNormalTexture",
 		type: "texture",
-		path: "/textures/graveyard/normal.jpg",
+		path: "/textures/graveyard/normal.webp",
 	},
 	{
 		name: "graveyardRoughnessTexture",
 		type: "texture",
-		path: "/textures/graveyard/roughness.jpg",
-	},
-	{
-		name: "graveyardHeightTexture",
-		type: "texture",
-		path: "/textures/graveyard/height.png",
+		path: "/textures/graveyard/roughness.webp",
 	},
 	//BUSH
 	{
 		name: "bushModel",
 		type: "gltfModel",
-		path: "/models/bush/bush.gltf",
+		path: "/models/bush/bush.glb",
 	},
 	//BUSHES
 	{
 		name: "grassModel",
 		type: "gltfModel",
-		path: "/models/grass/grass_medium_01_1k.gltf",
+		path: "/models/grass/grass.glb",
 
-	},
-	//RAIN
-	{
-		name: "rainNormalTexture",
-		type: "texture",
-		path: "/textures/sky/normal.png",
 	},
 	//CROW
 	{
@@ -81,13 +65,22 @@ export default [
 	{
 		name: "houseModel",
 		type: "gltfModel",
-		path: "/models/house/house3.glb",
+		path: "/models/house/house.glb",
 	},
-	//Particules
+	//AUDIO
 	{
-		name: "particulesTexture",
-		type: "texture",
-		path: "/textures/particules/particules.png",
-
-	}
+		name: "rainSound",
+		type: "audio",
+		path: "/audio/rain-loop.mp3",
+	},
+	{
+		name: "crowSound",
+		type: "audio",
+		path: "/audio/crow.mp3",
+	},
+	{
+		name: "thunderSound",
+		type: "audio",
+		path: "/audio/thunder.mp3",
+	},
 ]
