@@ -1,51 +1,45 @@
 import * as THREE from 'three';
 import Experience from "../../Experience.js";
 
+/** The ruined house, with a warm flickering light above its door. */
 export default class House
 {
 	constructor()
 	{
 		this.experience = new Experience();
-		this.camera = this.experience.camera;
 		this.scene = this.experience.scene;
-		this.timer  = this.experience.time;
+		this.timer = this.experience.time;
 		this.ressources = this.experience.ressources;
-		this.ressource = this.ressources.items.houseModel.scene;
-		this.house = new THREE.Group()
-		this.scene.add(this.house)
 		this.setHouse();
-		this.isDoorLightSpookey = true
+		this.setDoorLight();
 	}
 
 	setHouse()
 	{
-		this.houseModel = this.ressource.clone();
-		this.houseModel.scale.set(0.4, 0.4, 0.4);
-		this.houseModel.position.set(0, 0.2, 0);
-		this.scene.add(this.houseModel);
-		this.setDoorLight();
+		this.house = this.ressources.items.houseModel.scene.clone();
+		this.house.scale.setScalar(0.4);
+		this.house.position.set(0, 0.2, 0);
+		this.house.traverse((child) =>
+		{
+			child.castShadow = true;
+			child.receiveShadow = true;
+		});
+		this.scene.add(this.house);
 	}
-
 
 	setDoorLight()
 	{
-		this.doorLight = new THREE.PointLight('#ff7d46', 1.5, 7);
+		this.doorLight = new THREE.PointLight('#ff7d46', 4, 7);
 		this.doorLight.position.set(0, 2.2, 2.5);
-		this.doorLight.castShadow = true;
-		this.doorLight.shadow.mapSize.width = 256;
-		this.doorLight.shadow.mapSize.height = 256;
-		this.doorLight.shadow.camera.far = 7;
-		this.house.add(this.doorLight);
-	}
-	
-	doorLightUpdate()
-	{
-		this.doorLightBlinkDelay = Math.floor((Math.random() + 0.8) * 3);
-		this.doorLightBlinkTimer = Math.floor(this.timer.elapsed) % this.doorLightBlinkDelay === 0;
-		if (this.doorLightBlinkTimer && this.isDoorLightSpookey)
-		{
-			this.doorLight.distance = (Math.random()) * 10;
-		}
+		this.scene.add(this.doorLight);
 	}
 
+	/** Candle-like flicker with rare short blackouts. */
+	doorLightUpdate()
+	{
+		const t = this.timer.elapsed;
+		const flicker = 0.8 + Math.sin(t * 9) * Math.sin(t * 23.7) * 0.2;
+		const isBlackout = Math.sin(t * 0.7) * Math.sin(t * 3.1) > 0.85;
+		this.doorLight.intensity = isBlackout ? 0.3 : 4 * flicker;
+	}
 }

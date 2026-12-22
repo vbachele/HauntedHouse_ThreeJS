@@ -1,175 +1,112 @@
 import * as THREE from 'three';
 import Experience from '../../Experience';
-import { LightningStrike } from 'three/examples/jsm/geometries/LightningStrike.js'
-import thunderAudio from '/audio/thunder.mp3'
+import EventEmitter from '../../Utils/EventEmitter.js';
 
+const BOLT_SEGMENTS = 24;
+const STRIKE_DURATION = 0.35;
 
-export default class LightningStrikes
+/** Random lightning bolts on the horizon with a sky flash and delayed thunder. Emits 'strike'. */
+export default class LightningStrikes extends EventEmitter
 {
 	constructor()
 	{
+		super();
 		this.experience = new Experience();
 		this.scene = this.experience.scene;
-		this.camera = this.experience.camera;
 		this.ressources = this.experience.ressources;
 		this.timer = this.experience.time;
-		this.flashColor = '#2c75ff',
-		this.launched = false;
-		// this.setLightningStrike();
+		this.nextStrikeAt = Infinity;
+		this.strikeStartedAt = -Infinity;
+		this.setFlashLight();
+		this.setBolt();
+		this.setThunder();
 	}
 
-	setLightningStrike()
+	setFlashLight()
 	{
-		this.setLights();
-		this.setLightningStrikeParameters();
-		this.setGeometry();
-		this.setMaterial();
-		this.lightningStrike1();
-		this.lightningStrike2();
-		this.lightningStrike3();
-		this.lightningStrike4();
-		this.setAudio();
-	}
-
-	setLights()
-	{
-		this.flash = new THREE.PointLight(this.flashColor, 30, 500, 0.5);
-		this.flash.position.set(30, 99, -30);
+		this.flash = new THREE.DirectionalLight('#9fb8ff', 0);
 		this.scene.add(this.flash);
 	}
 
-	setLightningStrikeParameters()
+	setBolt()
 	{
-		this.rayLightParameters = { 
-		    sourceoffset: new THREE.Vector3(0, -6, -150), // When ray starts
-		    destOffset: new THREE.Vector3(0, -5, -150), // When ray ends
-
-		    radius0: 1, // Radius main trunk at the start
-		    radius1: 0.1, // Radius main trunk at the end
-		    radius0factor: 0.5, // Radius of a subray;  = this factor * radius0 parent (Radius multiplier for the first subray)
-		    radius1factor: 0.2, // Radius multiplier for the second subray
-		    minRadius: 2, // Minimum radiusthat radius0 and radius1 can get
-		    maxIterations: 10, // Maximum number of iterations of rays ligtning
-
-		    isEternal: false, // If true, the ray will never disappear
-		    birthTime: 0.2, // Time at which the ray is created
-		    deathTime: 2, // Time at which the ray disappears
-		    timeScale: 0.7, // Speed of the ray
-		    propagationTimeFactor: 0.05, // Speed of the ray
-		    vanishingTimeFactor: 0.95, // lifetime factor at which ray ends the steady phase
-		    subrayPeriod: 1, // Time between subrays
-		    subrayDutyCycle: 0.6, // Percentage of time that the ray is active
-		    maxSubrayRecursion: 3, // Maximum number of subrays
-		    ramification: 7, // Number of subrays (children) per ray (parent)
-		    recursionProbability: 1, // Probability of a ray to generate a subray
-		    roughness: 0.85, // Roughness of the ray
-		    straightness: 0.65, // Straightness of the ray
-		}
-
-	}
-
-	setGeometry()
-	{
-		this.lightningStrikeGeometry = new LightningStrike(this.rayLightParameters);
-	}
-
-	setMaterial()
-	{
-		this.lightningStrikeMaterial = new THREE.MeshBasicMaterial({ color: 0xB0FFFF });
-		this.lightningStrikeMaterial.fog = false;
-		this.lightningStrikeMaterial.blending = THREE.AdditiveBlending;
-	}
-
-	lightningStrike1()
-	{
-		this.lightningStrikeMesh1 = new THREE.Mesh(this.lightningStrikeGeometry, this.lightningStrikeMaterial)
-		this.lightningStrikeMesh1.position.set(30, 0, -30);
-		this.lightningStrikeMesh1.scale.set(0.1, 0.15, 0.1);
-		this.scene.add(this.lightningStrikeMesh1);
-	}
-
-	lightningStrike2()
-	{
-		this.lightningStrikeMesh2 = new THREE.Mesh(this.lightningStrikeGeometry, this.lightningStrikeMaterial)
-		this.lightningStrikeMesh2.position.set(-10, 0, -50);
-		this.lightningStrikeMesh2.scale.set(0.1, 0.15, 0.1);
-		this.scene.add(this.lightningStrikeMesh2);
-	}
-
-	lightningStrike3()
-	{
-		this.lightningStrikeMesh3 = new THREE.Mesh(this.lightningStrikeGeometry, this.lightningStrikeMaterial)
-		this.lightningStrikeMesh3.position.set(-20, 0, 20);
-		this.lightningStrikeMesh3.scale.set(0.1, 0.15, 0.1);
-		this.scene.add(this.lightningStrikeMesh3);
-	}
-
-	lightningStrike4()
-	{
-		this.lightningStrikeMesh4 = new THREE.Mesh(this.lightningStrikeGeometry, this.lightningStrikeMaterial)
-		this.lightningStrikeMesh4.position.set(50, 0, 20);
-		this.lightningStrikeMesh4.scale.set(0.1, 0.15, 0.1);
-		this.scene.add(this.lightningStrikeMesh4);
-	}
-
-	setAudio()
-	{
-		this.listener = new THREE.AudioListener();
-		this.camera.instance.add(this.listener);
-		this.thunder = new THREE.Audio(this.listener);
-		this.audioLoader = new THREE.AudioLoader();
-		this.audioLoader.load(thunderAudio, (buffer) => {
-			this.thunder.setBuffer(buffer);
-			this.thunder.setLoop(false);
-			this.thunder.setVolume(0.2);
-			this.thunder.play(0);
+		this.boltMaterial = new THREE.MeshBasicMaterial({
+			color: '#d8e4ff',
+			transparent: true,
+			blending: THREE.AdditiveBlending,
+			depthWrite: false,
+			fog: false,
 		});
-		this.scene.add(this.thunder);
+		this.bolt = new THREE.Mesh(new THREE.BufferGeometry(), this.boltMaterial);
+		this.bolt.visible = false;
+		this.scene.add(this.bolt);
+	}
+
+	setThunder()
+	{
+		this.thunder = new THREE.Audio(this.experience.camera.listener);
+		this.thunder.setVolume(0.4);
+		this.thunder.setBuffer(this.ressources.items.thunderSound);
+	}
+
+	scheduleFirstStrike()
+	{
+		this.nextStrikeAt = this.timer.elapsed + 2;
+	}
+
+	createBoltGeometry(top, bottom)
+	{
+		const path = new THREE.CurvePath();
+		let previous = top.clone();
+		for (let i = 1; i <= BOLT_SEGMENTS; i++)
+		{
+			const point = top.clone().lerp(bottom, i / BOLT_SEGMENTS);
+			if (i < BOLT_SEGMENTS)
+			{
+				point.x += (Math.random() - 0.5) * 3;
+				point.z += (Math.random() - 0.5) * 3;
+			}
+			path.add(new THREE.LineCurve3(previous, point));
+			previous = point;
+		}
+		return new THREE.TubeGeometry(path, BOLT_SEGMENTS * 2, 0.12, 4, false);
+	}
+
+	strike()
+	{
+		const angle = Math.random() * Math.PI * 2;
+		const distance = 30 + Math.random() * 15;
+		const ground = new THREE.Vector3(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
+		const sky = ground.clone().add(new THREE.Vector3((Math.random() - 0.5) * 10, 40, (Math.random() - 0.5) * 10));
+
+		this.bolt.geometry.dispose();
+		this.bolt.geometry = this.createBoltGeometry(sky, ground);
+		this.flash.position.copy(sky);
+		this.strikeStartedAt = this.timer.elapsed;
+		this.nextStrikeAt = this.timer.elapsed + 4 + Math.random() * 8;
+
+		this.trigger('strike');
+		const thunderDelayMs = 400 + distance * 20;
+		setTimeout(() => this.playThunder(), thunderDelayMs);
+	}
+
+	playThunder()
+	{
+		if (this.thunder.isPlaying)
+			this.thunder.stop();
+		this.thunder.play();
 	}
 
 	update()
 	{
-		if (this.experience.home.button.clicked && !this.launched)
-		{
-			this.launchLightningStrike();
-			// this.animationligntningStrike();
-		}
-		this.animationligntningStrike();
+		if (this.timer.elapsed > this.nextStrikeAt)
+			this.strike();
 
-	}
-
-	launchLightningStrike()
-	{
-			this.setLightningStrike();
-			this.launched = true;
-	}
-
-	animationligntningStrike()
-	{
-		this.lightningStrikeGeometry.update(this.timer.elapsed * 0.1);
-		if (this.timer.elapsed > 2 && this.timer.elapsed < 18)
-		{
-			if (Math.random() > 0.93 || this.flash.power > 100 || this.timer.elapsed < 10) {
-		        if (this.flash.power < 100) {
-		                this.flash.position.set(
-		                    Math.random() * -30,
-		                    98 + Math.random(),
-		                    Math.random() * 30
-		                );
-		            }
-		            this.flash.power = 50 + Math.random() * 500;
-		        }
-		}
-		else
-		{
-		    this.flash.power = 0;
-		}
-		if (this.timer.elapsed > 18) 
-		{
-		        this.scene.remove(this.lightningStrikeMesh1, 
-				this.lightningStrikeMesh2,
-				this.lightningStrikeMesh3,
-				this.lightningStrikeMesh4);
-		}
+		const strikeAge = this.timer.elapsed - this.strikeStartedAt;
+		const isStriking = strikeAge < STRIKE_DURATION;
+		const flicker = isStriking ? Math.random() : 0;
+		this.bolt.visible = isStriking && flicker > 0.25;
+		this.boltMaterial.opacity = flicker;
+		this.flash.intensity = flicker * 6;
 	}
 }

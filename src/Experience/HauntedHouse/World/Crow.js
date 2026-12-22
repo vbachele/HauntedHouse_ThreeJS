@@ -1,7 +1,17 @@
 import * as THREE from 'three';
+import gsap from 'gsap';
 import Experience from '../../Experience.js';
-import crowAudio from '/audio/crow.mp3';
 
+const CIRCLE_RADIUS = 6;
+const CIRCLE_HEIGHT = 4.5;
+const ANGULAR_SPEED = 0.35;
+const BANK_ANGLE = 0.35;
+const FLIGHT_DURATION = 3.5;
+const CAMERA_SCARE_DISTANCE = 3;
+const FLYING_PITCH = Math.PI * 0.5;
+const ROOF_PERCH_SPOTS = [new THREE.Vector2(-2.5, 1.5), new THREE.Vector2(2.2, -1), new THREE.Vector2(0.5, 2)];
+
+/** A crow circling the house, landing on the roof or graves, scared away by thunder or the camera. */
 export default class Crow
 {
 	constructor()
@@ -10,74 +20,163 @@ export default class Crow
 		this.scene = this.experience.scene;
 		this.ressources = this.experience.ressources;
 		this.timer = this.experience.time;
-		this.ressource = this.ressources.items.crowModel.scene;
 		this.camera = this.experience.camera.instance;
-		this.house = this.experience.world.house;
-		this.setCrow1();
-		this.setCrowSound();
-		this.time = 0; // Current time
-		this.rotationSpeed = 0.013; // Speed of rotation
-		this.radius = 8; // Radius of circular motion
-	  }
-
-	setCrow1()
-	{
-		this.crow1 = this.ressource.clone()
-		this.crow1.scale.set(3, 3, 3);
-		this.crow1.position.x = -2;
-		this.crow1.position.z = -2;
-		this.crow1.position.y = 5;
-	
-		this.crow1.rotation.x = Math.PI * 0.55;
-
-		this.scene.add(this.crow1);
+		this.angle = 0;
+		this.state = 'circling';
+		this.stateEndsAt = Infinity;
+		this.nextCawAt = Infinity;
+		this.setCrow();
+		this.setSound();
 	}
 
-	setCrowSound()
+	setCrow()
 	{
-		
-		this.listener = new THREE.AudioListener();
-		this.camera.add(this.listener);
-		this.crow = new THREE.Audio(this.listener);
-		this.audioLoader = new THREE.AudioLoader();
-		this.audioLoader.load(crowAudio, (buffer) => {
-			this.crow.setBuffer(buffer);
-			this.crow.setLoop(true);
-			this.crow.setVolume(0.2);
-			this.crow.play(0);
-		});
-		this.minDistance = 10;
-		this.maxDistance = 15; // Adjust the maximum distance threshold as needed
-		this.fadeoutDuration = 1.5; // Adjust the fadeout duration in seconds
+		this.model = this.ressources.items.crowModel.scene.clone();
+		this.model.scale.setScalar(3);
+		this.model.rotation.x = FLYING_PITCH;
+		this.crow = new THREE.Group();
+		this.crow.add(this.model);
 		this.scene.add(this.crow);
 	}
+
+	setSound()
+	{
+		this.sound = new THREE.PositionalAudio(this.experience.camera.listener);
+		this.sound.setBuffer(this.ressources.items.crowSound);
+		this.sound.setRefDistance(4);
+		this.sound.setVolume(0.6);
+		this.crow.add(this.sound);
+	}
+
+	/** Perch spots: a few points on the roof (found by raycasting the house) and the top of some graves. */
+	setPerches(house, gravePositions)
+	{
+		house.updateMatrixWorld(true);
+		const raycaster = new THREE.Raycaster();
+		const down = new THREE.Vector3(0, -1, 0);
+		const roofPerches = ROOF_PERCH_SPOTS.flatMap((spot) =>
+		{
+			raycaster.set(new THREE.Vector3(spot.x, 20, spot.y), down);
+			const hit = raycaster.intersectObject(house, true)[0];
+			return hit ? [hit.point] : [];
+		});
+		const gravePerches = gravePositions.slice(0, 3).map((position) => new THREE.Vector3(position.x, 0.7, position.z));
+		this.perches = [...roofPerches, ...gravePerches];
+	}
+
+	startCawing()
+	{
+		this.nextCawAt = this.timer.elapsed + 1;
+		this.stateEndsAt = this.timer.elapsed + 8;
+	}
+
+	/** One to three caws, each with a slightly different pitch. */
+	caw()
+	{
+		if (!this.sound.isPlaying)
+		{
+			this.sound.setPlaybackRate(0.85 + Math.random() * 0.3);
+			this.sound.play();
+		}
+		const isCawSeries = Math.random() < 0.4;
+		this.nextCawAt = this.timer.elapsed + (isCawSeries ? 0.5 : 4 + Math.random() * 8);
+	}
+
+	circlePosition(angle)
+	{
+		return new THREE.Vector3(
+			Math.cos(angle) * CIRCLE_RADIUS,
+			CIRCLE_HEIGHT + Math.sin(this.timer.elapsed * 0.8) * 0.4,
+			Math.sin(angle) * CIRCLE_RADIUS,
+		);
+	}
+
+	/** Flies along a curve that rises above the straight path between both points. */
+	flyTo(target, onArrival)
+	{
+		const start = this.crow.position.clone();
+		const control = start.clone().lerp(target, 0.5);
+		control.y = Math.max(start.y, target.y) + 1.5;
+		const curve = new THREE.QuadraticBezierCurve3(start, control, target);
+		const progress = { value: 0 };
+		this.state = 'flying';
+		gsap.to(this.model.rotation, { x: FLYING_PITCH, duration: 0.4 });
+		gsap.to(progress, {
+			value: 1,
+			duration: FLIGHT_DURATION,
+			ease: 'power1.inOut',
+			onUpdate: () => this.followCurve(curve, progress.value),
+			onComplete: onArrival,
+		});
+	}
+
+	followCurve(curve, t)
+	{
+		const position = curve.getPointAt(t);
+		const tangent = curve.getTangentAt(t);
+		this.crow.position.copy(position);
+		this.crow.lookAt(position.add(tangent));
+	}
+
+	land()
+	{
+		const perch = this.perches[Math.floor(Math.random() * this.perches.length)];
+		this.flyTo(perch, () =>
+		{
+			this.state = 'perched';
+			this.stateEndsAt = this.timer.elapsed + 6 + Math.random() * 8;
+			this.crow.rotation.set(0, Math.random() * Math.PI * 2, 0);
+			gsap.to(this.model.rotation, { x: 0, duration: 0.5 });
+		});
+	}
+
+	takeOff()
+	{
+		this.caw();
+		const perch = this.crow.position;
+		const departureAngle = Math.atan2(perch.z, perch.x) + 0.8;
+		this.flyTo(this.circlePosition(departureAngle), () =>
+		{
+			this.angle = departureAngle;
+			this.state = 'circling';
+			this.stateEndsAt = this.timer.elapsed + 10 + Math.random() * 10;
+		});
+	}
+
+	/** Thunder makes a perched crow fly away at once. */
+	startle()
+	{
+		if (this.state === 'perched')
+			this.takeOff();
+	}
+
+	updateCircling()
+	{
+		this.angle += ANGULAR_SPEED * this.timer.delta;
+		const position = this.circlePosition(this.angle);
+		const direction = new THREE.Vector3(-Math.sin(this.angle), 0, Math.cos(this.angle));
+		this.crow.position.copy(position);
+		this.crow.lookAt(position.add(direction));
+		this.crow.rotateZ(BANK_ANGLE + Math.sin(this.timer.elapsed * 1.7) * 0.1);
+		if (this.timer.elapsed > this.stateEndsAt)
+			this.land();
+	}
+
+	updatePerched()
+	{
+		const isCameraClose = this.camera.position.distanceTo(this.crow.position) < CAMERA_SCARE_DISTANCE;
+		if (isCameraClose || this.timer.elapsed > this.stateEndsAt)
+			this.takeOff();
+	}
+
 	update()
 	{
-		this.time += this.rotationSpeed;
+		if (this.state === 'circling')
+			this.updateCircling();
+		else if (this.state === 'perched')
+			this.updatePerched();
 
-		const angle = this.time; // Use the time directly for angle calculation
-		const x = Math.cos(angle) * this.radius -7;
-		const z = Math.sin(angle) * this.radius -6;
-	  
-		// Calculate the distance between the crow and the camera
-		const distanceToCamera = this.crow1.position.distanceTo(this.camera.position);
-		let y = Math.max(1 + distanceToCamera * 0.4, 2);
-		this.crow1.position.set(x, y, z);
-		this.crow1.rotation.y = -angle + 0.3; // Negative angle to rotate in the opposite direction
-		
-		//Calculate the wing rotation
-		const wingRotation = Math.sin(this.time * 3) * Math.PI * 0.20; // Adjust the speed and amplitude of the wing movement
-		this.crow1.traverse((child) => {
-		  if (child.name[6]) { // Assuming the wings are named 'wing'
-			
-			if (distanceToCamera > 6) 
-			{ // Set a threshold distance to prevent rotation
-				this.crow1.rotation.z = wingRotation; // Negative angle to rotate in the opposite direction
-			}
-		  }
-		});
-		const volume = Math.max(0, Math.min(0.2, 0.2 - (distanceToCamera - this.minDistance) * 0.2 / (this.maxDistance - this.minDistance)));
- 		 this.crow.setVolume(volume);
-
+		if (this.timer.elapsed > this.nextCawAt)
+			this.caw();
 	}
 }

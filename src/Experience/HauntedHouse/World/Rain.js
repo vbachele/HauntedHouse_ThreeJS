@@ -1,113 +1,153 @@
 import * as THREE from 'three';
-import rainAudio from "/audio/rain.mp3"
 import Experience from "../../Experience";
+import { createGlowTexture } from './Moon.js';
 
+const DROP_COUNT = 3000;
+const AREA_SIZE = 30;
+const AREA_HEIGHT = 20;
+const DROP_LENGTH = 0.35;
+const FALL_SPEED = 14;
+const WIND_DIRECTION = new THREE.Vector2(-1, 0.5).normalize();
+const MAX_WIND_SLANT = 0.6;
+const SPLASH_COUNT = 400;
+const SPLASH_LIFETIME = 0.12;
+const HIDDEN_Y = -100;
 
+function wrapInArea(value)
+{
+	return THREE.MathUtils.euclideanModulo(value + AREA_SIZE / 2, AREA_SIZE) - AREA_SIZE / 2;
+}
 
+/** Falling rain streaks coming in waves, splashing on the ground, slanted by the wind. */
 export default class Rain
 {
 	constructor()
 	{
 		this.experience = new Experience();
 		this.scene = this.experience.scene;
-		this.camera = this.experience.camera;
 		this.ressources = this.experience.ressources;
-		this.physicsWorld = this.experience.world.physicsWorld;
 		this.timer = this.experience.time;
-		this.setRain();
+		this.intensity = 1;
+		this.nextSplash = 0;
+		this.setDrops();
+		this.setSplashes();
+		this.setSound();
 	}
 
-	setRain()
+	setDrops()
 	{
-		this.setRainGeometry();
-		this.setRainMaterial();
-		this.setRainMesh();
-		this.setRainAudio();
-	}
-
-	setRainGeometry()
-	{
-		let rainCount = 1000;
-		this.rainGeometry = new THREE.BufferGeometry();
-		const vertices = [];
-		for (let i = 0; i < rainCount; i++) 
+		this.dropPositions = new Float32Array(DROP_COUNT * 6);
+		for (let i = 0; i < DROP_COUNT; i++)
 		{
-			this.rainDrop = new THREE.Vector3
-			(
-				(Math.random() - 0.5) * 50,
-				(Math.random() - 0.1) * 50, // Generate y-coordinate based on interval
-				(Math.random() - 0.5) * 50,
-			);
-			vertices.push(this.rainDrop.x, this.rainDrop.y, this.rainDrop.z);
-			this.rainDrop.velocity = 0; // Assign the initial velocity as 0
+			const i6 = i * 6;
+			this.dropPositions[i6] = (Math.random() - 0.5) * AREA_SIZE;
+			this.dropPositions[i6 + 1] = Math.random() * AREA_HEIGHT;
+			this.dropPositions[i6 + 2] = (Math.random() - 0.5) * AREA_SIZE;
 		}
-			
-		this.rainGeometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-	}
-
-	setRainMaterial()
-	{
-		this.rainMaterial = new THREE.PointsMaterial({
-		  transparent: true,
-		  size: 0.15,
-		  sizeAttenuation: true,
-		  map: this.ressources.items.rainNormalTexture,
-		  alphaMap: this.ressources.items.rainNormalTexture,
-		  depthWrite: false, // if true, it will write to the depth buffer
+		this.dropGeometry = new THREE.BufferGeometry();
+		this.dropGeometry.setAttribute('position', new THREE.BufferAttribute(this.dropPositions, 3));
+		this.dropMaterial = new THREE.LineBasicMaterial({
+			color: '#9fb4d6',
+			transparent: true,
+			depthWrite: false,
 		});
+		this.drops = new THREE.LineSegments(this.dropGeometry, this.dropMaterial);
+		this.drops.frustumCulled = false;
+		this.scene.add(this.drops);
 	}
 
-	setRainMesh()
+	setSplashes()
 	{
-		this.rainMeshParticles = new THREE.Points(this.rainGeometry, this.rainMaterial);
-		this.scene.add(this.rainMeshParticles);
-		this.rainMaterial.fog = false;
-	}
-
-	setRainAudio()
-	{	
-		this.listener = new THREE.AudioListener();
-		this.camera.instance.add(this.listener);
-		this.rain = new THREE.Audio(this.listener);
-		this.audioLoader = new THREE.AudioLoader();
-		this.audioLoader.load(rainAudio, (buffer) => {
-			this.rain.setBuffer(buffer);
-			this.rain.setLoop(false);
-			this.rain.setVolume(0.2);
-			this.rain.play(0);
+		this.splashPositions = new Float32Array(SPLASH_COUNT * 3).fill(HIDDEN_Y);
+		this.splashBirthTimes = new Float32Array(SPLASH_COUNT);
+		this.splashGeometry = new THREE.BufferGeometry();
+		this.splashGeometry.setAttribute('position', new THREE.BufferAttribute(this.splashPositions, 3));
+		this.splashMaterial = new THREE.PointsMaterial({
+			color: '#c6d4ee',
+			size: 0.08,
+			map: createGlowTexture(),
+			transparent: true,
+			opacity: 0.7,
+			depthWrite: false,
 		});
-		this.scene.add(this.rain);
+		this.splashes = new THREE.Points(this.splashGeometry, this.splashMaterial);
+		this.splashes.frustumCulled = false;
+		this.scene.add(this.splashes);
 	}
 
-	update()
+	setSound()
 	{
-		const positionAttribute = this.rainGeometry.getAttribute('position');
-		const vertices = positionAttribute.array;
-		for (let i = 0; i < vertices.length; i += 3) {
-		let x = vertices[i];
-		let y = vertices[i + 1];
-		let z = vertices[i + 2];
-		let velocity = vertices[i + 3];
-		
-		y += velocity;
-		z -= 0.002; // Update the Z coordinate
-		x = (Math.random() - 0.5) * 50; // Update the X coordinate with a sine wave
-		if (isNaN(y) || isNaN(z) || isNaN(velocity)) {
-			continue; // Skip this iteration and proceed to the next vertex
-		}
-		if (y < -5) {
-			y = 99;
-			velocity = 0;
-		}
+		this.sound = new THREE.Audio(this.experience.camera.listener);
+		this.sound.setLoop(true);
+		this.sound.setBuffer(this.ressources.items.rainSound);
+	}
 
-		vertices[i] = x;
-		vertices[i + 1] = y;
-		vertices[i + 2] = z;
-		vertices[i + 3] = velocity;
-		}
-		
-		positionAttribute.needsUpdate = true;
-		this.rainGeometry.rotateY(0.002);
+	playSound()
+	{
+		this.sound.play();
+	}
 
+	/** Rain intensity between 0.25 (drizzle) and 1 (downpour), changing over about a minute. */
+	computeIntensity(t)
+	{
+		const wave = Math.sin(t * 0.11) * 0.6 + Math.sin(t * 0.047 + 2) * 0.4;
+		return THREE.MathUtils.mapLinear(wave, -1, 1, 0.25, 1);
+	}
+
+	spawnSplash(x, z)
+	{
+		const i3 = this.nextSplash * 3;
+		this.splashPositions[i3] = x;
+		this.splashPositions[i3 + 1] = 0.03;
+		this.splashPositions[i3 + 2] = z;
+		this.splashBirthTimes[this.nextSplash] = this.timer.elapsed;
+		this.nextSplash = (this.nextSplash + 1) % SPLASH_COUNT;
+	}
+
+	updateDrops(windStrength)
+	{
+		const fall = FALL_SPEED * this.timer.delta;
+		const slant = WIND_DIRECTION.clone().multiplyScalar(0.05 + windStrength * MAX_WIND_SLANT);
+		const visibleDrops = Math.floor(DROP_COUNT * this.intensity);
+		for (let i = 0; i < DROP_COUNT; i++)
+		{
+			const i6 = i * 6;
+			let y = this.dropPositions[i6 + 1] - fall;
+			const x = wrapInArea(this.dropPositions[i6] + slant.x * fall);
+			const z = wrapInArea(this.dropPositions[i6 + 2] + slant.y * fall);
+			if (y < 0)
+			{
+				y += AREA_HEIGHT;
+				if (i < visibleDrops)
+					this.spawnSplash(x, z);
+			}
+			this.dropPositions[i6] = x;
+			this.dropPositions[i6 + 1] = y;
+			this.dropPositions[i6 + 2] = z;
+			this.dropPositions[i6 + 3] = x + slant.x * DROP_LENGTH;
+			this.dropPositions[i6 + 4] = y - DROP_LENGTH;
+			this.dropPositions[i6 + 5] = z + slant.y * DROP_LENGTH;
+		}
+		this.dropGeometry.setDrawRange(0, visibleDrops * 2);
+		this.dropGeometry.attributes.position.needsUpdate = true;
+	}
+
+	hideOldSplashes()
+	{
+		for (let i = 0; i < SPLASH_COUNT; i++)
+		{
+			if (this.timer.elapsed - this.splashBirthTimes[i] > SPLASH_LIFETIME)
+				this.splashPositions[i * 3 + 1] = HIDDEN_Y;
+		}
+		this.splashGeometry.attributes.position.needsUpdate = true;
+	}
+
+	update(windStrength)
+	{
+		this.intensity = this.computeIntensity(this.timer.elapsed);
+		this.dropMaterial.opacity = 0.2 + this.intensity * 0.2;
+		this.sound.setVolume(0.08 + this.intensity * 0.3);
+		this.updateDrops(windStrength);
+		this.hideOldSplashes();
 	}
 }
